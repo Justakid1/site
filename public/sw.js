@@ -1,6 +1,6 @@
 'use strict';
 
-const CACHE_NAME = 'shelf-pwa-v1';
+const CACHE_NAME = 'shelf-pwa-v3';
 const APP_SHELL = [
   '/',
   '/styles.css',

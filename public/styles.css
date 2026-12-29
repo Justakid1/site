@@ -1566,6 +1566,26 @@ html[data-theme="dark"] .app-card::after {
   font-variant-numeric: tabular-nums;
 }
 
+.stat-tile .v.v-mono-sm {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stat-tile .stat-sub {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .admin-panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1627,6 +1647,18 @@ html[data-theme="dark"] .app-card::after {
   font-size: 13px;
 }
 
+.activity-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.activity-chip {
+  flex-shrink: 0;
+}
+
 .activity-item:last-child { border-bottom: none; }
 
 .activity-time {
@@ -1671,6 +1703,320 @@ html[data-theme="dark"] .app-card::after {
 
 .table-scroll {
   overflow-x: auto;
+}
+
+/* Login IP Log Panel */
+.ip-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ip-auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.ip-save-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ip-current-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-muted);
+  border: 1px solid var(--line-strong);
+  font-size: 13px;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.ip-text-input,
+.ip-filter-input,
+.ip-note-edit-input {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ip-text-input:focus,
+.ip-filter-input:focus,
+.ip-note-edit-input:focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.ip-text-input {
+  flex: 1;
+  min-width: 200px;
+  height: 38px;
+}
+
+.ip-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ip-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ip-filter-input {
+  height: 32px;
+  width: 220px;
+  border-radius: 8px;
+}
+
+.ip-note-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  padding: 4px 8px;
+  margin: -4px -8px;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ip-note-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--line);
+}
+
+.ip-note-btn.is-empty {
+  color: var(--ink-3);
+  font-style: italic;
+}
+
+.ip-note-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ip-note-edit-input {
+  height: 30px;
+  min-width: 150px;
+  max-width: 220px;
+  border-radius: 7px;
+  padding: 0 9px;
+}
+
+.ip-filter-select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.ip-filter-select:focus {
+  border-color: var(--ink);
+}
+
+/* Named Computers (Devices by IP) */
+.device-quick-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.devices-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+
+.device-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.device-card.is-current {
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line-strong));
+  background: var(--surface);
+}
+
+.device-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.device-card-name {
+  font-size: 15px;
+  font-weight: 620;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.device-card-ip {
+  font-size: 12px;
+  color: var(--ink-2);
+  margin-top: 2px;
+  word-break: break-all;
+}
+
+.device-card-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+
+.device-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+
+.device-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.device-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.device-edit-form .ip-note-edit-input {
+  max-width: none;
+  width: 100%;
+  height: 34px;
+}
+
+/* Self-Diagnostics & Snapshots */
+.diag-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diag-box-title {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.compare-box {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compare-selectors {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.diff-table td {
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.diff-val {
+  word-break: break-word;
+  max-width: 280px;
+}
+
+.snapshots-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.snapshot-row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface-muted);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.snapshot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.snapshot-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.snapshot-pre {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+  overflow-x: auto;
+  max-height: 280px;
 }
 
 /* Drop overlay */
@@ -1825,6 +2171,11 @@ html[data-theme="dark"] .app-card::after {
   .container { padding: 26px 16px 48px; }
   .topbar-inner { padding: 11px 16px; }
   .kv-list { grid-template-columns: 1fr; }
+  .ip-save-bar { flex-direction: column; align-items: stretch; }
+  .ip-current-pill { justify-content: space-between; }
+  .ip-filter-input { width: 100%; }
+  .device-quick-name { width: 100%; }
+  .compare-selectors { flex-direction: column; }
 }
 
 @media (prefers-reduced-motion: reduce) {

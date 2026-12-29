@@ -32,7 +32,10 @@ const LOGIN_MAX_FAILS = 5;
 const MAX_JSON_BYTES = 1024 * 1024; // 1 MB
 const MAX_ICON_BYTES = 5 * 1024 * 1024; // 5 MB
 const MAX_APP_FILE_BYTES = Number.parseInt(process.env.MAX_FILE_BYTES || '', 10) || 10 * 1024 * 1024 * 1024; // 10 GB
-const MAX_ACTIVITY_ENTRIES = 80;
+const MAX_ACTIVITY_ENTRIES = 200;
+const MAX_LOGIN_IP_ENTRIES = 250;
+const MAX_IP_DEVICES = 100;
+const MAX_DEVICE_SNAPSHOTS = 12;
 
 const ALLOWED_ORIGINS = new Set(
   String(process.env.ALLOWED_ORIGINS || '')
@@ -103,6 +106,7 @@ const DEFAULT_SETTINGS = {
   ownerLabel: 'Private archive',
   showDownloads: true,
   showHearts: true,
+  recordLoginIps: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -120,7 +124,63 @@ function defaultDb() {
       sessions: [],
     },
     activity: [],
+    loginIps: [],
+    ipDevices: [],
     apps: [],
+  };
+}
+
+function sanitizeClientDiagnostics(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const str = (v, max = 120) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : null);
+  const bool = (v) => (typeof v === 'boolean' ? v : null);
+  return {
+    screen: str(raw.screen, 32),
+    availScreen: str(raw.availScreen, 32),
+    viewport: str(raw.viewport, 32),
+    devicePixelRatio: num(raw.devicePixelRatio),
+    colorDepth: num(raw.colorDepth),
+    orientation: str(raw.orientation, 32),
+    timezone: str(raw.timezone, 64),
+    utcOffsetMin: num(raw.utcOffsetMin),
+    language: str(raw.language, 32),
+    languages: str(raw.languages, 120),
+    platform: str(raw.platform, 64),
+    vendor: str(raw.vendor, 64),
+    hardwareConcurrency: num(raw.hardwareConcurrency),
+    deviceMemoryGb: num(raw.deviceMemoryGb),
+    maxTouchPoints: num(raw.maxTouchPoints),
+    colorScheme: str(raw.colorScheme, 16),
+    reducedMotion: bool(raw.reducedMotion),
+    pointerType: str(raw.pointerType, 24),
+    displayMode: str(raw.displayMode, 24),
+    connection: str(raw.connection, 80),
+    cookiesEnabled: bool(raw.cookiesEnabled),
+    online: bool(raw.online),
+  };
+}
+
+function sanitizeServerDiagnostics(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const str = (v, max = 160) => (v === undefined || v === null ? '' : String(v).trim().slice(0, max));
+  return {
+    ip: str(raw.ip, 64),
+    protocol: str(raw.protocol, 16),
+    httpVersion: str(raw.httpVersion, 16),
+    host: str(raw.host, 120),
+    userAgent: str(raw.userAgent, 240),
+    acceptLanguage: str(raw.acceptLanguage, 120),
+    secChUa: str(raw.secChUa, 160),
+    secChUaPlatform: str(raw.secChUaPlatform, 64),
+    secChUaPlatformVersion: str(raw.secChUaPlatformVersion, 64),
+    secChUaMobile: str(raw.secChUaMobile, 16),
+    secChUaArch: str(raw.secChUaArch, 48),
+    secChUaModel: str(raw.secChUaModel, 80),
+    dnt: str(raw.dnt, 16),
+    gpc: str(raw.gpc, 16),
+    cfCountry: str(raw.cfCountry, 16),
+    observedAt: str(raw.observedAt, 40),
   };
 }
 
@@ -133,6 +193,69 @@ function normalizeDb(parsed) {
     sessions: parsed.auth && Array.isArray(parsed.auth.sessions) ? parsed.auth.sessions : [],
   };
   const activity = Array.isArray(parsed.activity) ? parsed.activity.slice(0, MAX_ACTIVITY_ENTRIES) : [];
+  const loginIps = Array.isArray(parsed.loginIps)
+    ? parsed.loginIps
+        .filter((entry) => entry && typeof entry === 'object' && typeof entry.ip === 'string')
+        .slice(0, MAX_LOGIN_IP_ENTRIES)
+        .map((entry) => ({
+          id: typeof entry.id === 'string' && entry.id ? entry.id : crypto.randomUUID(),
+          ip: String(entry.ip).trim().slice(0, 64) || 'unknown',
+          at: typeof entry.at === 'string' && entry.at ? entry.at : new Date().toISOString(),
+          source: ['login', 'setup', 'manual'].includes(entry.source) ? entry.source : 'login',
+          note: typeof entry.note === 'string' ? entry.note.slice(0, 120) : '',
+          userAgent: typeof entry.userAgent === 'string' ? entry.userAgent.slice(0, 200) : '',
+        }))
+    : [];
+
+  const deviceMap = new Map();
+  if (Array.isArray(parsed.ipDevices)) {
+    for (const dev of parsed.ipDevices) {
+      if (!dev || typeof dev !== 'object' || typeof dev.ip !== 'string') continue;
+      const ipKey = String(dev.ip).trim().slice(0, 64);
+      if (!ipKey || deviceMap.has(ipKey)) continue;
+      const nowIso = new Date().toISOString();
+      const snapshots = Array.isArray(dev.snapshots)
+        ? dev.snapshots
+            .filter((s) => s && typeof s === 'object')
+            .slice(0, MAX_DEVICE_SNAPSHOTS)
+            .map((s) => ({
+              id: typeof s.id === 'string' && s.id ? s.id : crypto.randomUUID(),
+              capturedAt: typeof s.capturedAt === 'string' && s.capturedAt ? s.capturedAt : nowIso,
+              label: typeof s.label === 'string' ? s.label.slice(0, 80) : '',
+              server: sanitizeServerDiagnostics(s.server),
+              client: sanitizeClientDiagnostics(s.client),
+            }))
+        : [];
+      deviceMap.set(ipKey, {
+        ip: ipKey,
+        name: typeof dev.name === 'string' ? dev.name.trim().slice(0, 64) : '',
+        note: typeof dev.note === 'string' ? dev.note.trim().slice(0, 160) : '',
+        firstSeenAt: typeof dev.firstSeenAt === 'string' && dev.firstSeenAt ? dev.firstSeenAt : nowIso,
+        lastSeenAt: typeof dev.lastSeenAt === 'string' && dev.lastSeenAt ? dev.lastSeenAt : nowIso,
+        loginCount: Number.isFinite(dev.loginCount) && dev.loginCount >= 0 ? Math.floor(dev.loginCount) : 0,
+        lastUserAgent: typeof dev.lastUserAgent === 'string' ? dev.lastUserAgent.slice(0, 200) : '',
+        snapshots,
+      });
+    }
+  }
+  for (const entry of loginIps) {
+    if (!deviceMap.has(entry.ip)) {
+      deviceMap.set(entry.ip, {
+        ip: entry.ip,
+        name: '',
+        note: '',
+        firstSeenAt: entry.at,
+        lastSeenAt: entry.at,
+        loginCount: 1,
+        lastUserAgent: entry.userAgent || '',
+        snapshots: [],
+      });
+    }
+  }
+  const ipDevices = [...deviceMap.values()]
+    .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
+    .slice(0, MAX_IP_DEVICES);
+
   const apps = Array.isArray(parsed.apps)
     ? parsed.apps.map((app) => ({
         ...app,
@@ -142,7 +265,7 @@ function normalizeDb(parsed) {
         tags: Array.isArray(app.tags) ? app.tags : [],
       }))
     : [];
-  return { schemaVersion: 2, settings, auth, activity, apps };
+  return { schemaVersion: 2, settings, auth, activity, loginIps, ipDevices, apps };
 }
 
 let db = defaultDb();
@@ -218,6 +341,81 @@ function logActivity(type, message) {
   }
 }
 
+function recordLoginIp(req, { source = 'login', note = '' } = {}) {
+  const ip = getClientIp(req);
+  const entry = {
+    id: crypto.randomUUID(),
+    ip,
+    at: new Date().toISOString(),
+    source: ['login', 'setup', 'manual'].includes(source) ? source : 'login',
+    note: String(note || '').trim().slice(0, 120),
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
+  };
+  if (!Array.isArray(db.loginIps)) db.loginIps = [];
+  db.loginIps.unshift(entry);
+  if (db.loginIps.length > MAX_LOGIN_IP_ENTRIES) {
+    db.loginIps.length = MAX_LOGIN_IP_ENTRIES;
+  }
+  return entry;
+}
+
+function getDeviceLabel(ip) {
+  const dev = (db.ipDevices || []).find((d) => d.ip === ip);
+  return dev && dev.name ? `${dev.name} (${ip})` : ip;
+}
+
+function upsertIpDevice(req, { ipOverride = null, incrementLogin = false, name = undefined, note = undefined } = {}) {
+  const ip = ipOverride || getClientIp(req);
+  const now = new Date().toISOString();
+  const ua = req ? String(req.headers['user-agent'] || '').slice(0, 200) : '';
+  if (!Array.isArray(db.ipDevices)) db.ipDevices = [];
+  let dev = db.ipDevices.find((d) => d.ip === ip);
+  if (!dev) {
+    dev = {
+      ip,
+      name: '',
+      note: '',
+      firstSeenAt: now,
+      lastSeenAt: now,
+      loginCount: 0,
+      lastUserAgent: ua,
+      snapshots: [],
+    };
+    db.ipDevices.unshift(dev);
+  }
+  dev.lastSeenAt = now;
+  if (ua) dev.lastUserAgent = ua;
+  if (incrementLogin) dev.loginCount = (dev.loginCount || 0) + 1;
+  if (name !== undefined) dev.name = String(name || '').trim().slice(0, 64);
+  if (note !== undefined) dev.note = String(note || '').trim().slice(0, 160);
+  db.ipDevices.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+  if (db.ipDevices.length > MAX_IP_DEVICES) {
+    db.ipDevices.length = MAX_IP_DEVICES;
+  }
+  return dev;
+}
+
+function collectServerDiagnostics(req) {
+  return {
+    ip: getClientIp(req),
+    protocol: isSecureRequest(req) ? 'https' : 'http',
+    httpVersion: req.httpVersion || '1.1',
+    host: String(req.headers['x-forwarded-host'] || req.headers.host || '').slice(0, 120),
+    userAgent: String(req.headers['user-agent'] || '').slice(0, 240),
+    acceptLanguage: String(req.headers['accept-language'] || '').slice(0, 120),
+    secChUa: String(req.headers['sec-ch-ua'] || '').slice(0, 160),
+    secChUaPlatform: String(req.headers['sec-ch-ua-platform'] || '').slice(0, 64),
+    secChUaPlatformVersion: String(req.headers['sec-ch-ua-platform-version'] || '').slice(0, 64),
+    secChUaMobile: String(req.headers['sec-ch-ua-mobile'] || '').slice(0, 16),
+    secChUaArch: String(req.headers['sec-ch-ua-arch'] || '').slice(0, 48),
+    secChUaModel: String(req.headers['sec-ch-ua-model'] || '').slice(0, 80),
+    dnt: String(req.headers['dnt'] || ''),
+    gpc: String(req.headers['sec-gpc'] || ''),
+    cfCountry: String(req.headers['cf-ipcountry'] || '').slice(0, 16),
+    observedAt: new Date().toISOString(),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Authentication & Security Helpers
 // ---------------------------------------------------------------------------
@@ -289,12 +487,38 @@ function pruneExpiredSessions() {
   db.auth.sessions = (db.auth.sessions || []).filter((s) => s && s.expiresAt > now);
 }
 
-function getClientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded && typeof forwarded === 'string') {
-    return forwarded.split(',')[0].trim();
+function normalizeIp(raw) {
+  if (!raw || typeof raw !== 'string') return 'unknown';
+  let ip = raw.split(',')[0].trim();
+  if (!ip) return 'unknown';
+  if (ip.startsWith('[')) {
+    const end = ip.indexOf(']');
+    if (end > 1) ip = ip.slice(1, end);
   }
-  return req.socket?.remoteAddress || 'unknown';
+  if (ip.toLowerCase().startsWith('::ffff:')) {
+    const v4 = ip.slice(7);
+    if (/^\d{1,3}(\.\d{1,3}){3}(:\d+)?$/.test(v4)) ip = v4;
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(ip)) {
+    ip = ip.slice(0, ip.lastIndexOf(':'));
+  }
+  return ip.slice(0, 64) || 'unknown';
+}
+
+function getClientIp(req) {
+  const candidates = [
+    req.headers['cf-connecting-ip'],
+    req.headers['true-client-ip'],
+    req.headers['x-forwarded-for'],
+    req.headers['x-real-ip'],
+    req.socket?.remoteAddress,
+  ];
+  for (const candidate of candidates) {
+    if (candidate && typeof candidate === 'string' && candidate.trim()) {
+      return normalizeIp(candidate);
+    }
+  }
+  return 'unknown';
 }
 
 function isLoopbackRequest(req) {
@@ -940,8 +1164,16 @@ function serveStaticFile(req, res, pathname) {
   const baseName = path.basename(targetPath).toLowerCase();
   const noCacheStatic = ext === '.html' || ext === '.webmanifest' || baseName === 'sw.js';
   const stat = fs.statSync(targetPath);
+  const extraStaticHeaders =
+    baseName === 'admin.html'
+      ? {
+          'Accept-CH':
+            'Sec-CH-UA, Sec-CH-UA-Mobile, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version, Sec-CH-UA-Arch, Sec-CH-UA-Model',
+        }
+      : {};
   res.writeHead(200, {
     ...baseSecurityHeaders(),
+    ...extraStaticHeaders,
     'Content-Type': STATIC_MIME[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
     'Cache-Control': noCacheStatic ? 'no-cache' : 'public, max-age=300',
@@ -1022,6 +1254,7 @@ async function handlePublicApi(req, res, url) {
     const body = await readJsonBody(req);
     const liked = Boolean(body.liked);
     app.likes = Math.max(0, (app.likes || 0) + (liked ? 1 : -1));
+    logActivity('heart', `${liked ? 'Favorited' : 'Removed favorite on'} "${app.name}"`);
     await saveDb();
     sendJson(res, 200, { likes: app.likes });
     return;
@@ -1100,7 +1333,11 @@ async function handleAdminApi(req, res, url) {
     }
     db.auth.passwordHash = hashPassword(password);
     const { token } = createSession(req);
-    logActivity('auth', 'Admin password configured and console unlocked');
+    if (db.settings.recordLoginIps !== false) {
+      recordLoginIp(req, { source: 'setup' });
+      upsertIpDevice(req, { incrementLogin: true });
+    }
+    logActivity('auth', `Admin password configured and console unlocked from ${getDeviceLabel(ip)}`);
     await saveDb();
     sendJson(
       res,
@@ -1133,7 +1370,11 @@ async function handleAdminApi(req, res, url) {
     }
     clearLoginFailures(ip);
     const { token } = createSession(req);
-    logActivity('auth', `Signed in from ${ip}`);
+    if (db.settings.recordLoginIps !== false) {
+      recordLoginIp(req, { source: 'login' });
+      upsertIpDevice(req, { incrementLogin: true });
+    }
+    logActivity('auth', `Signed in from ${getDeviceLabel(ip)}`);
     await saveDb();
     sendJson(
       res,
@@ -1150,7 +1391,9 @@ async function handleAdminApi(req, res, url) {
     const rawToken = cookies[SESSION_COOKIE];
     if (rawToken) {
       const tokenHash = hashSessionToken(rawToken);
+      const existed = (db.auth.sessions || []).some((s) => s.tokenHash === tokenHash);
       db.auth.sessions = (db.auth.sessions || []).filter((s) => s.tokenHash !== tokenHash);
+      if (existed) logActivity('auth', `Signed out from ${getDeviceLabel(ip)}`);
       await saveDb();
     }
     sendJson(res, 200, { authenticated: false }, { 'Set-Cookie': buildSessionCookie('', 0, req) });
@@ -1198,7 +1441,11 @@ async function handleAdminApi(req, res, url) {
         ip: s.ip,
         userAgent: s.userAgent,
       })),
-      activity: db.activity.slice(0, 40),
+      currentIp: ip,
+      loginIps: db.loginIps || [],
+      ipDevices: db.ipDevices || [],
+      serverDiagnostics: collectServerDiagnostics(req),
+      activity: db.activity.slice(0, 100),
     });
     return;
   }
@@ -1217,7 +1464,8 @@ async function handleAdminApi(req, res, url) {
     }
     if (body.showDownloads !== undefined) db.settings.showDownloads = Boolean(body.showDownloads);
     if (body.showHearts !== undefined) db.settings.showHearts = Boolean(body.showHearts);
-    logActivity('settings', 'Updated public site settings');
+    if (body.recordLoginIps !== undefined) db.settings.recordLoginIps = Boolean(body.recordLoginIps);
+    logActivity('settings', 'Updated console settings');
     await saveDb();
     sendJson(res, 200, { settings: db.settings });
     return;
@@ -1229,6 +1477,8 @@ async function handleAdminApi(req, res, url) {
       exportedAt: new Date().toISOString(),
       schemaVersion: db.schemaVersion,
       settings: db.settings,
+      ipDevices: db.ipDevices || [],
+      loginIps: db.loginIps || [],
       apps: db.apps,
     };
     const buf = Buffer.from(JSON.stringify(backup, null, 2), 'utf8');
@@ -1273,6 +1523,197 @@ async function handleAdminApi(req, res, url) {
     await saveDb();
     sendJson(res, 200, { activeSessions: db.auth.sessions.length });
     return;
+  }
+
+  // Stored Login IPs
+  if (pathname === '/api/admin/login-ips' && method === 'GET') {
+    sendJson(res, 200, {
+      currentIp: ip,
+      recordLoginIps: db.settings.recordLoginIps !== false,
+      entries: db.loginIps || [],
+    });
+    return;
+  }
+
+  if (pathname === '/api/admin/login-ips/export' && method === 'GET') {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      currentIp: ip,
+      totalDevices: (db.ipDevices || []).length,
+      totalEntries: (db.loginIps || []).length,
+      devices: db.ipDevices || [],
+      entries: db.loginIps || [],
+    };
+    const buf = Buffer.from(JSON.stringify(payload, null, 2), 'utf8');
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.writeHead(200, {
+      ...baseSecurityHeaders(),
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="shelf-login-ips-${stamp}.json"`,
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store',
+    });
+    res.end(buf);
+    return;
+  }
+
+  if (pathname === '/api/admin/login-ips' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const entry = recordLoginIp(req, { source: 'manual', note: body.note });
+    upsertIpDevice(req, { incrementLogin: true });
+    logActivity('auth', `Stored IP ${getDeviceLabel(entry.ip)}${entry.note ? ` — ${entry.note}` : ''}`);
+    await saveDb();
+    sendJson(res, 201, { entry, currentIp: ip, entries: db.loginIps || [], ipDevices: db.ipDevices || [] });
+    return;
+  }
+
+  if (pathname === '/api/admin/login-ips' && method === 'DELETE') {
+    const removed = (db.loginIps || []).length;
+    db.loginIps = [];
+    logActivity('auth', `Cleared ${removed} stored login IP record(s)`);
+    await saveDb();
+    sendJson(res, 200, { cleared: true, removed });
+    return;
+  }
+
+  const loginIpMatch = /^\/api\/admin\/login-ips\/([^/]+)$/.exec(pathname);
+  if (loginIpMatch) {
+    let entryId;
+    try {
+      entryId = decodeURIComponent(loginIpMatch[1]);
+    } catch {
+      sendError(res, 400, 'Invalid entry ID');
+      return;
+    }
+    const idx = (db.loginIps || []).findIndex((entry) => entry.id === entryId);
+    if (idx === -1) {
+      sendError(res, 404, 'Login IP record not found');
+      return;
+    }
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      db.loginIps[idx].note = String(body.note || '').trim().slice(0, 120);
+      await saveDb();
+      sendJson(res, 200, { entry: db.loginIps[idx] });
+      return;
+    }
+    if (method === 'DELETE') {
+      db.loginIps.splice(idx, 1);
+      await saveDb();
+      sendJson(res, 200, { deleted: true, id: entryId });
+      return;
+    }
+  }
+
+  // On-demand Self-Diagnostics & Named Devices by IP (Admin-only)
+  if (pathname === '/api/admin/diagnostics' && method === 'GET') {
+    sendJson(res, 200, { server: collectServerDiagnostics(req) });
+    return;
+  }
+
+  if (pathname === '/api/admin/devices' && method === 'GET') {
+    sendJson(res, 200, { currentIp: ip, ipDevices: db.ipDevices || [] });
+    return;
+  }
+
+  if (pathname === '/api/admin/devices/snapshot' && method === 'POST') {
+    const body = await readJsonBody(req);
+    const dev = upsertIpDevice(req, {
+      name: body.deviceName !== undefined ? body.deviceName : undefined,
+    });
+    const snapshot = {
+      id: crypto.randomUUID(),
+      capturedAt: new Date().toISOString(),
+      label: String(body.label || '').trim().slice(0, 80),
+      server: collectServerDiagnostics(req),
+      client: sanitizeClientDiagnostics(body.client),
+    };
+    if (!Array.isArray(dev.snapshots)) dev.snapshots = [];
+    dev.snapshots.unshift(snapshot);
+    if (dev.snapshots.length > MAX_DEVICE_SNAPSHOTS) {
+      dev.snapshots.length = MAX_DEVICE_SNAPSHOTS;
+    }
+    logActivity(
+      'device',
+      `Saved diagnostics snapshot for ${getDeviceLabel(dev.ip)}${snapshot.label ? ` (${snapshot.label})` : ''}`
+    );
+    await saveDb();
+    sendJson(res, 201, { device: dev, snapshot, ipDevices: db.ipDevices || [] });
+    return;
+  }
+
+  const deviceSnapMatch = /^\/api\/admin\/devices\/([^/]+)\/snapshots\/([^/]+)$/.exec(pathname);
+  if (deviceSnapMatch && method === 'DELETE') {
+    let targetIp;
+    let snapId;
+    try {
+      targetIp = decodeURIComponent(deviceSnapMatch[1]);
+      snapId = decodeURIComponent(deviceSnapMatch[2]);
+    } catch {
+      sendError(res, 400, 'Invalid device or snapshot ID');
+      return;
+    }
+    const dev = (db.ipDevices || []).find((d) => d.ip === targetIp);
+    if (!dev || !Array.isArray(dev.snapshots)) {
+      sendError(res, 404, 'Device not found');
+      return;
+    }
+    const snapIdx = dev.snapshots.findIndex((s) => s.id === snapId);
+    if (snapIdx === -1) {
+      sendError(res, 404, 'Snapshot not found');
+      return;
+    }
+    dev.snapshots.splice(snapIdx, 1);
+    logActivity('device', `Removed diagnostics snapshot from ${getDeviceLabel(dev.ip)}`);
+    await saveDb();
+    sendJson(res, 200, { deleted: true, ipDevices: db.ipDevices || [] });
+    return;
+  }
+
+  const deviceMatch = /^\/api\/admin\/devices\/([^/]+)$/.exec(pathname);
+  if (deviceMatch) {
+    let targetIp;
+    try {
+      targetIp = decodeURIComponent(deviceMatch[1]);
+    } catch {
+      sendError(res, 400, 'Invalid IP address');
+      return;
+    }
+    if (method === 'PATCH') {
+      const body = await readJsonBody(req);
+      let dev = (db.ipDevices || []).find((d) => d.ip === targetIp);
+      if (!dev) {
+        if (targetIp !== ip) {
+          sendError(res, 404, 'Device not found');
+          return;
+        }
+        dev = upsertIpDevice(req, {
+          ipOverride: targetIp,
+          name: body.name,
+          note: body.note,
+        });
+      } else {
+        if (body.name !== undefined) dev.name = String(body.name || '').trim().slice(0, 64);
+        if (body.note !== undefined) dev.note = String(body.note || '').trim().slice(0, 160);
+      }
+      logActivity('device', dev.name ? `Named ${dev.ip} as "${dev.name}"` : `Updated device details for ${dev.ip}`);
+      await saveDb();
+      sendJson(res, 200, { device: dev, ipDevices: db.ipDevices || [] });
+      return;
+    }
+    if (method === 'DELETE') {
+      const devIdx = (db.ipDevices || []).findIndex((d) => d.ip === targetIp);
+      if (devIdx === -1) {
+        sendError(res, 404, 'Device not found');
+        return;
+      }
+      const removedLabel = getDeviceLabel(targetIp);
+      db.ipDevices.splice(devIdx, 1);
+      logActivity('device', `Removed device record ${removedLabel}`);
+      await saveDb();
+      sendJson(res, 200, { deleted: true, ipDevices: db.ipDevices || [] });
+      return;
+    }
   }
 
   // List all apps (including drafts)
@@ -1349,6 +1790,14 @@ async function handleAdminApi(req, res, url) {
     if (body.published !== undefined) {
       app.published = Boolean(body.published);
       logActivity('visibility', `${app.published ? 'Published' : 'Hid'} "${app.name}"`);
+    } else if (
+      body.name !== undefined ||
+      body.description !== undefined ||
+      body.platform !== undefined ||
+      body.tags !== undefined ||
+      body.latestVersionId !== undefined
+    ) {
+      logActivity('edit', `Updated "${app.name}"`);
     }
     if (body.latestVersionId !== undefined) {
       const exists = app.versions.some((v) => v.id === body.latestVersionId);

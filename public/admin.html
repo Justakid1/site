@@ -106,6 +106,7 @@
           <button class="glide-pill" data-tab="server" type="button">Server</button>
           <button class="glide-pill" data-tab="settings" type="button">Site</button>
           <button class="glide-pill" data-tab="security" type="button">Security</button>
+          <button class="glide-pill" data-tab="ips" type="button">Devices</button>
         </div>
 
         <button id="logoutBtn" type="button" class="btn btn-ghost btn-sm">Sign out</button>
@@ -161,7 +162,20 @@
           </div>
 
           <div class="admin-panel">
-            <h3>Recent activity</h3>
+            <div class="ip-toolbar">
+              <h3>Recent activity</h3>
+              <select id="activityFilterSelect" class="ip-filter-select" aria-label="Filter activity by category">
+                <option value="all">All events</option>
+                <option value="auth">Auth</option>
+                <option value="device">Devices</option>
+                <option value="upload">Uploads</option>
+                <option value="download">Downloads</option>
+                <option value="heart">Favorites</option>
+                <option value="edit">Edits</option>
+                <option value="delete">Deletes</option>
+                <option value="settings">Settings</option>
+              </select>
+            </div>
             <div id="activityList" class="activity-list"></div>
           </div>
         </div>
@@ -228,6 +242,153 @@
             <div style="padding-top:10px;border-top:1px solid var(--line)">
               <button id="revokeSessionsBtn" type="button" class="btn btn-sm">Hold to sign out others</button>
             </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: Devices & IP Log -->
+      <section id="tab-ips" class="hidden">
+        <div class="admin-stats">
+          <div class="stat-tile">
+            <div class="k">Current IP</div>
+            <div class="v v-mono-sm" id="ipStatCurrent">—</div>
+            <div class="stat-sub" id="ipStatCurrentName">Unnamed computer</div>
+          </div>
+          <div class="stat-tile"><div class="k">Named Devices</div><div class="v" id="ipStatUnique">0 / 0</div></div>
+          <div class="stat-tile"><div class="k">Stored Logins</div><div class="v" id="ipStatTotal">0</div></div>
+          <div class="stat-tile"><div class="k">Saved Snapshots</div><div class="v" id="ipStatLast">0</div></div>
+        </div>
+
+        <!-- 1) Named Computers (Grouped by IP) -->
+        <div class="admin-panel" style="margin-bottom:16px">
+          <div class="ip-panel-head">
+            <div>
+              <h3>Named computers (by IP)</h3>
+              <p class="muted" style="margin:3px 0 0;font-size:12.5px">Each IP you sign in from is treated as a separate computer you can name and annotate.</p>
+            </div>
+            <form id="nameCurrentDeviceForm" class="device-quick-name">
+              <input id="currentDeviceNameInput" type="text" maxlength="64" class="ip-filter-input" placeholder="Name this computer (e.g. Home PC)">
+              <button id="nameCurrentDeviceBtn" type="submit" class="btn btn-primary btn-sm" data-magnetic>Save name</button>
+            </form>
+          </div>
+
+          <div id="ipDevicesList" class="devices-grid"></div>
+          <div id="ipDevicesEmpty" class="empty-state hidden" style="padding:28px 20px">
+            <h2>No computers recorded yet</h2>
+            <p>Sign in or save your current IP below to register this computer.</p>
+          </div>
+        </div>
+
+        <!-- 2) On-Demand Self-Diagnostics Inspector (Admin-only) -->
+        <div class="admin-panel" style="margin-bottom:16px">
+          <div class="ip-panel-head">
+            <div>
+              <h3>Self-diagnostics inspector</h3>
+              <p class="muted" style="margin:3px 0 0;font-size:12.5px">Admin-only readout of standard HTTP headers and browser environment details from your current session.</p>
+            </div>
+            <button id="refreshDiagBtn" type="button" class="btn btn-secondary btn-sm">Refresh readout</button>
+          </div>
+
+          <div class="admin-grid-2">
+            <div class="diag-box">
+              <div class="diag-box-title">Server sees (HTTP headers &amp; IP)</div>
+              <div id="diagServerKv" class="kv-list"></div>
+            </div>
+            <div class="diag-box">
+              <div class="diag-box-title">Browser exposes (JS environment)</div>
+              <div id="diagClientKv" class="kv-list"></div>
+            </div>
+          </div>
+
+          <form id="saveSnapshotForm" class="ip-save-bar" style="padding-top:12px;border-top:1px solid var(--line)">
+            <input id="snapshotLabelInput" type="text" maxlength="80" class="ip-text-input" placeholder="Optional snapshot label (e.g. Chrome desktop, Phone PWA, Firefox)">
+            <button id="saveSnapshotBtn" type="submit" class="btn btn-accent" data-magnetic>Save snapshot to this computer</button>
+          </form>
+        </div>
+
+        <!-- 3) Saved Snapshots & Side-by-Side Diff -->
+        <div id="snapshotsPanel" class="admin-panel hidden" style="margin-bottom:16px">
+          <div class="ip-toolbar">
+            <div>
+              <h3>Saved snapshots &amp; comparison</h3>
+              <p class="muted" style="margin:3px 0 0;font-size:12.5px">Compare two snapshots side by side to see what changed across devices, networks, or browsers.</p>
+            </div>
+          </div>
+
+          <div id="snapshotCompareWrap" class="compare-box hidden">
+            <div class="compare-selectors">
+              <div class="form-group flex-1">
+                <label for="compareSnapA">Snapshot A</label>
+                <select id="compareSnapA"></select>
+              </div>
+              <div class="form-group flex-1">
+                <label for="compareSnapB">Snapshot B</label>
+                <select id="compareSnapB"></select>
+              </div>
+            </div>
+            <div id="snapshotDiffOutput" class="diff-table-wrap"></div>
+          </div>
+
+          <div id="snapshotsList" class="snapshots-list"></div>
+        </div>
+
+        <!-- 4) Store Current IP -->
+        <div class="admin-panel" style="margin-bottom:16px">
+          <div class="ip-panel-head">
+            <div>
+              <h3>Store current IP</h3>
+              <p class="muted" style="margin:3px 0 0;font-size:12.5px">Your login IP is recorded automatically whenever you sign in, or you can log it manually with a note.</p>
+            </div>
+            <div class="ip-auto-toggle">
+              <span>Auto-record on sign-in</span>
+              <button id="toggleRecordLoginIps" type="button" class="squash-toggle is-on" role="switch" aria-pressed="true" aria-label="Automatically record IP on sign-in">
+                <span class="squash-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <form id="saveIpForm" class="ip-save-bar">
+            <div class="ip-current-pill">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="currentIpDisplay" class="mono">—</span>
+              <button id="copyCurrentIpBtn" type="button" class="btn btn-ghost btn-sm" style="height:24px;padding:0 8px;font-size:11.5px">Copy</button>
+            </div>
+            <input id="ipNoteInput" type="text" maxlength="120" class="ip-text-input" placeholder="Optional label or note (e.g. Home Wi-Fi, Phone 5G, Work)">
+            <button id="saveIpBtn" type="submit" class="btn btn-accent" data-magnetic>Store current IP</button>
+          </form>
+        </div>
+
+        <!-- 5) Login IP History -->
+        <div class="admin-panel">
+          <div class="ip-toolbar">
+            <h3>Login IP history</h3>
+            <div class="ip-toolbar-actions">
+              <input id="ipFilterInput" type="search" class="ip-filter-input" placeholder="Filter computer, IP, note, or device…" aria-label="Filter login IP history">
+              <a href="/api/admin/login-ips/export" class="btn btn-secondary btn-sm">Export JSON</a>
+              <button id="clearIpLogBtn" type="button" class="btn btn-sm">Hold to clear log</button>
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="admin-app-table" id="ipLogTable">
+              <thead>
+                <tr>
+                  <th>Computer / IP</th>
+                  <th>Source</th>
+                  <th>Label / Note</th>
+                  <th>Device</th>
+                  <th>When</th>
+                  <th style="text-align:right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="ipLogBody"></tbody>
+            </table>
+          </div>
+
+          <div id="ipLogEmpty" class="empty-state hidden" style="padding:36px 20px">
+            <h2 id="ipLogEmptyTitle">No login IPs stored yet</h2>
+            <p id="ipLogEmptyDesc">Future sign-ins will be saved here automatically, or you can store your current IP right now.</p>
+            <button id="emptySaveIpBtn" type="button" class="btn btn-accent" data-magnetic>Store current IP now</button>
           </div>
         </div>
       </section>
