@@ -58,6 +58,7 @@ const STATIC_MIME = {
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -936,12 +937,14 @@ function serveStaticFile(req, res, pathname) {
   }
 
   const ext = path.extname(targetPath).toLowerCase();
+  const baseName = path.basename(targetPath).toLowerCase();
+  const noCacheStatic = ext === '.html' || ext === '.webmanifest' || baseName === 'sw.js';
   const stat = fs.statSync(targetPath);
   res.writeHead(200, {
     ...baseSecurityHeaders(),
     'Content-Type': STATIC_MIME[ext] || 'application/octet-stream',
     'Content-Length': stat.size,
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+    'Cache-Control': noCacheStatic ? 'no-cache' : 'public, max-age=300',
   });
   if (req.method === 'HEAD') {
     res.end();
